@@ -52,6 +52,40 @@ class ZipSizeBudgetTests(unittest.TestCase):
         self.assertEqual(report["growth"]["archive_bytes"], candidate.stat().st_size - baseline.stat().st_size)
         self.assertEqual(report["growth"]["uncompressed_bytes"], 7)
 
+    def test_uncompressed_growth_limit_is_inclusive(self):
+        baseline = self.archive("baseline.zip", ("app.js", "a" * 10))
+        candidate = self.archive("candidate.zip", ("app.js", "a" * 30))
+        status, report, _ = self.run_budget(
+            candidate, "--baseline", str(baseline), "--max-uncompressed-growth", "20"
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(report["growth"]["uncompressed_bytes"], 20)
+        self.assertEqual(report["violations"], [])
+
+    def test_exceeded_uncompressed_growth_limit_has_machine_readable_details(self):
+        baseline = self.archive("baseline.zip", ("app.js", "a" * 10))
+        candidate = self.archive("candidate.zip", ("app.js", "a" * 30))
+        status, report, _ = self.run_budget(
+            candidate, "--baseline", str(baseline), "--max-uncompressed-growth", "19"
+        )
+        self.assertEqual(status, 1)
+        self.assertEqual(report["violations"], [
+            {"metric": "uncompressed_growth", "actual": 20, "maximum": 19},
+        ])
+
+    def test_uncompressed_growth_limit_requires_baseline_and_nonnegative_bytes(self):
+        path = self.archive("candidate.zip")
+        for arguments, message in (
+            (("--max-uncompressed-growth", "0"), "--max-uncompressed-growth requires --baseline"),
+            (("--baseline", str(path), "--max-uncompressed-growth", "-1"), "expected a nonnegative integer"),
+        ):
+            with self.subTest(arguments=arguments):
+                error = io.StringIO()
+                with contextlib.redirect_stderr(error), self.assertRaises(SystemExit) as raised:
+                    zip_size_budget.main([str(path), *arguments])
+                self.assertEqual(raised.exception.code, 2)
+                self.assertIn(message, error.getvalue())
+
     def test_invalid_archive_and_duplicate_member_names_are_rejected(self):
         bad = self.directory / "bad.zip"
         bad.write_bytes(b"not a ZIP")

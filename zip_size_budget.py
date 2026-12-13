@@ -58,9 +58,12 @@ def main(argv=None):
     parser.add_argument("--max-archive-bytes", type=byte_limit)
     parser.add_argument("--max-uncompressed-bytes", type=byte_limit)
     parser.add_argument("--max-archive-growth", type=byte_limit)
+    parser.add_argument("--max-uncompressed-growth", type=byte_limit, metavar="BYTES")
     args = parser.parse_args(argv)
     if args.max_archive_growth is not None and args.baseline is None:
         parser.error("--max-archive-growth requires --baseline")
+    if args.max_uncompressed_growth is not None and args.baseline is None:
+        parser.error("--max-uncompressed-growth requires --baseline")
     try:
         report = compare(args.candidate, args.baseline)
     except (BadZipFile, OSError, ValueError) as error:
@@ -72,6 +75,10 @@ def main(argv=None):
     }
     if args.max_archive_growth is not None:
         budgets["archive_growth"] = (report["growth"]["archive_bytes"], args.max_archive_growth)
+    if args.max_uncompressed_growth is not None:
+        budgets["uncompressed_growth"] = (
+            report["growth"]["uncompressed_bytes"], args.max_uncompressed_growth
+        )
     report["violations"] = [
         {"metric": metric, "actual": actual, "maximum": maximum}
         for metric, (actual, maximum) in budgets.items()
