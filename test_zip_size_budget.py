@@ -44,6 +44,40 @@ class ZipSizeBudgetTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(report["violations"], [{"metric": "uncompressed_bytes", "actual": 20, "maximum": 19}])
 
+    def test_member_limit_is_inclusive_and_uses_uncompressed_sizes(self):
+        path = self.archive("candidate.zip", ("assets/", "x" * 1001), ("assets/logo.svg", "x" * 1000))
+        status, report, _ = self.run_budget(path, "--max-member-bytes", "1000")
+        self.assertEqual(status, 0)
+        self.assertEqual(report["violations"], [])
+
+        status, report, _ = self.run_budget(path, "--max-member-bytes", "999")
+        self.assertEqual(status, 1)
+        self.assertEqual(report["violations"], [
+            {"metric": "member_bytes", "name": "assets/logo.svg", "actual": 1000, "maximum": 999}
+        ])
+
+    def test_member_violations_are_sorted_and_not_limited_to_ten(self):
+        entries = [(f"{n}.txt", "x") for n in reversed(range(10))]
+        path = self.archive("candidate.zip", *entries, ("z.txt", "xx"), ("empty", ""))
+        status, report, _ = self.run_budget(path, "--max-member-bytes", "0")
+        self.assertEqual(status, 1)
+        self.assertEqual(len(report["largest_members"]), 10)
+        self.assertEqual([item["name"] for item in report["violations"]],
+                         ["z.txt"] + [f"{n}.txt" for n in range(10)])
+
+    def test_member_and_total_limits_both_report_violations(self):
+        path = self.archive("candidate.zip", ("app.js", "abc"))
+        status, report, _ = self.run_budget(path, "--max-member-bytes", "2",
+                                           "--max-uncompressed-bytes", "1")
+        self.assertEqual(status, 1)
+        self.assertCountEqual([v["metric"] for v in report["violations"]],
+                              ["member_bytes", "uncompressed_bytes"])
+
+    def test_negative_member_limit_is_rejected(self):
+        with self.assertRaises(SystemExit) as error:
+            self.run_budget(self.archive("candidate.zip"), "--max-member-bytes", "-1")
+        self.assertEqual(error.exception.code, 2)
+
     def test_archive_growth_against_baseline(self):
         baseline = self.archive("baseline.zip")
         candidate = self.archive("candidate.zip", ("app.js", "content"))
